@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musicfall — YouTube to Piano MIDI Visualizer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Studio Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">Musicfall</div>
+          <div class="brand-sub">YouTube → Piano MIDI Studio</div>
+        </div>
+      </div>
+
+      <form class="yt-quickbar" id="ytForm" autocomplete="off">
+        <span class="yt-icon" aria-hidden="true">▶</span>
+        <input
+          type="text"
+          id="ytUrlInput"
+          placeholder="Paste YouTube URL or video ID (e.g. youtu.be/…)"
+          aria-label="YouTube URL or video ID"
+        />
+        <button type="submit" class="btn btn-primary btn-sm">Load Video</button>
+      </form>
+
+      <div class="topbar-actions">
+        <div class="segmented aspect-toggle" role="group" aria-label="Canvas aspect ratio">
+          <button type="button" data-aspect="reel" class="active" title="Vertical 9:16 Instagram Reel / Short">9:16</button>
+          <button type="button" data-aspect="wide" title="Widescreen 16:9 YouTube">16:9</button>
+          <button type="button" data-aspect="full" title="Fill available canvas">Fill</button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnTogglePanel" title="Toggle studio sidebar">
+          Studio
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Stage Area -->
+      <section class="stage-column">
+        <div class="stage-frame" id="stageFrame">
+          <canvas id="visualizerCanvas"></canvas>
+
+          <!-- Floating YouTube Mini-Player (PiP) -->
+          <div class="yt-pip hidden" id="ytPip">
+            <div class="yt-pip-header" id="ytPipDrag">
+              <span class="yt-pip-title" id="ytPipTitle">YouTube Video</span>
+              <div class="yt-pip-actions">
+                <button type="button" id="btnYtSync" class="pip-btn active" title="Sync playback with visualizer">Sync</button>
+                <button type="button" id="btnYtMin" class="pip-btn" title="Collapse/expand video">−</button>
+                <button type="button" id="btnYtClose" class="pip-btn" title="Hide video player">×</button>
+              </div>
+            </div>
+            <div class="yt-pip-body" id="ytPipBody">
+              <div id="ytPlayerMount"></div>
+              <div class="yt-pip-note hidden" id="ytPipNote"></div>
+            </div>
+            <div class="yt-pip-convert" id="ytPipConvert">
+              <button type="button" class="btn btn-primary btn-sm btn-block" id="btnYtConvert">
+                Convert Video → Piano Keys
+              </button>
+              <div class="yt-convert-hint" id="ytConvertHint">
+                Auto-plays video &amp; turns its audio into playable falling keys.
+              </div>
+              <div class="yt-convert-live hidden" id="ytConvertLive">
+                <span class="pulse-dot"></span>
+                <span id="ytConvertLiveText">0:00 • 0 notes</span>
+                <button type="button" class="btn btn-primary btn-xs" id="btnYtConvertDone">Done → Play</button>
+              </div>
+              <div class="yt-convert-meter hidden" id="ytConvertMeter">
+                <div class="yt-convert-meter-fill" id="ytConvertMeterFill"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Drag & Drop Overlay -->
+          <div class="drop-overlay hidden" id="dropOverlay">
+            <div class="drop-card">
+              <div class="drop-icon">♪</div>
+              <div class="drop-title">Drop Audio or MIDI File</div>
+              <div class="drop-sub">.mid • .mp3 • .wav • .m4a • .ogg • .flac</div>
+            </div>
+          </div>
+
+          <!-- Recording Indicator -->
+          <div class="rec-badge hidden" id="recBadge">
+            <span class="rec-dot"></span>
+            <span id="recTimer">REC 0:00</span>
+          </div>
+
+          <!-- Wait-for-Me Practice Banner -->
+          <div class="wait-banner hidden" id="waitBanner">
+            <span class="wait-pill">WAIT MODE</span>
+            <span id="waitPrompt">Press the glowing keys to continue</span>
+          </div>
+        </div>
+
+        <!-- Transport Bar -->
+        <div class="transport">
+          <div class="transport-left">
+            <button type="button" class="icon-btn" id="btnRewind" title="Jump to start (Home)">⏮</button>
+            <button type="button" class="icon-btn" id="btnSkipBack" title="Back 5s (←)">-5s</button>
+            <button type="button" class="play-btn" id="btnPlay" title="Play / Pause (Space)">
+              <span id="playIcon">▶</span>
+            </button>
+            <button type="button" class="icon-btn" id="btnSkipFwd" title="Forward 5s (→)">+5s</button>
+            <div class="time-readout">
+              <span id="timeCurrent">0:00</span>
+              <span class="time-sep">/</span>
+              <span id="timeTotal">0:00</span>
+            </div>
+          </div>
+
+          <div class="scrubber-wrap">
+            <div class="loop-highlight hidden" id="loopHighlight"></div>
+            <input type="range" id="scrubber" min="0" max="1000" value="0" step="1" aria-label="Playback position" />
+          </div>
+
+          <div class="transport-right">
+            <button type="button" class="pill-btn" id="btnLoopA" title="Set loop start A">A</button>
+            <button type="button" class="pill-btn" id="btnLoopB" title="Set loop end B">B</button>
+            <button type="button" class="pill-btn" id="btnLoopClear" title="Clear A-B loop">✕</button>
+            <select id="speedSelect" class="mini-select" title="Playback speed" aria-label="Playback speed">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1.0×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+            </select>
+            <button type="button" class="pill-btn" id="btnRecord" title="Export video clip (WebM/MP4)">● Rec</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Right Studio Panel -->
+      <aside class="sidebar" id="sidebar">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="source" role="tab">Source</button>
+          <button type="button" class="tab" data-tab="style" role="tab">Style</button>
+          <button type="button" class="tab" data-tab="practice" role="tab">Practice</button>
+          <button type="button" class="tab" data-tab="export" role="tab">Export</button>
+        </div>
+
+        <div class="tab-panels">
+          <!-- SOURCE TAB -->
+          <div class="tab-panel active" id="tab-source">
+            <div class="panel-group">
+              <div class="group-title">Demo Library</div>
+              <div class="demo-cat-tabs" id="demoCategoryTabs" role="tablist" aria-label="Demo song categories">
+                <button type="button" data-cat="all" role="tab">All</button>
+                <button type="button" data-cat="classics" class="active" role="tab">Classic</button>
+                <button type="button" data-cat="christmas" class="xmas-tab" role="tab">🎄 Xmas</button>
+                <button type="button" data-cat="disney" class="disney-tab" role="tab">✨ Disney</button>
+                <button type="button" data-cat="games" class="games-tab" role="tab">🎮 Games</button>
+                <button type="button" data-cat="mmx" class="mmx-tab" role="tab">⚡ MMX</button>
+                <button type="button" data-cat="touhou" class="touhou-tab" role="tab">🌸 Touhou</button>
+                <button type="button" data-cat="anime" class="anime-tab" role="tab">🔥 Anime</button>
+              </div>
+              <div class="demo-grid" id="demoGrid"></div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Transcribe Audio / Import MIDI</div>
+              <p class="helper-text">
+                Drop any audio or MIDI file onto the stage, or pick one below. Our local polyphonic FFT engine extracts piano notes, chords, tempo & key right in your browser.
+              </p>
+              <div class="btn-row">
+                <label class="btn btn-secondary file-btn">
+                  Import .MID
+                  <input type="file" id="midiFileInput" accept=".mid,.midi" hidden />
+                </label>
+                <label class="btn btn-secondary file-btn">
+                  Audio → MIDI
+                  <input type="file" id="audioFileInput" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.webm" hidden />
+                </label>
+              </div>
+              <div class="progress-wrap hidden" id="transcribeProgress">
+                <div class="progress-label">
+                  <span id="transcribeStatus">Analyzing audio…</span>
+                  <span id="transcribePct">0%</span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" id="transcribeFill"></div></div>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Capture YouTube Tab or Mic</div>
+              <p class="helper-text">
+                YouTube blocks direct iframe audio reads. Play a YouTube video, then click <strong>Capture Tab Audio</strong> (check <em>Share tab audio</em>) to transcribe live into glowing falling notes.
+              </p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" id="btnCaptureTab">Capture Tab Audio</button>
+                <button type="button" class="btn btn-secondary" id="btnCaptureMic">Mic / Piano</button>
+              </div>
+              <div class="capture-status hidden" id="captureStatus">
+                <div class="capture-head">
+                  <span class="pulse-dot"></span>
+                  <span id="captureLabel">Listening…</span>
+                  <button type="button" class="btn btn-danger btn-xs" id="btnCaptureStop">Stop & Build</button>
+                </div>
+                <div class="capture-meter"><div class="capture-level" id="captureLevel"></div></div>
+                <div class="capture-notes" id="captureNotes">Play notes or audio to see live pitches…</div>
+              </div>
+              <div class="toggle-list" style="margin-top: 10px;">
+                <label class="toggle" title="Ignore drums, noise, semitone rubs, octave ghosts, and stray out-of-key blips">
+                  <span>Piano-Smart Filter</span>
+                  <input type="checkbox" id="optPianoFilter" checked />
+                </label>
+              </div>
+              <label class="slider-field">
+                <div class="slider-head"><span>Filter Strictness</span><span id="valPianoStrict">72%</span></div>
+                <input type="range" id="optPianoStrict" min="0" max="100" value="72" />
+              </label>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Arrangement Details</div>
+              <div class="stat-grid">
+                <div class="stat-card">
+                  <div class="stat-val" id="statNotes">0</div>
+                  <div class="stat-lbl">Notes</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-val" id="statBpm">—</div>
+                  <div class="stat-lbl">BPM</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-val" id="statKey">—</div>
+                  <div class="stat-lbl">Key</div>
+                </div>
+              </div>
+              <label class="field">
+                <span>Song Title</span>
+                <input type="text" id="songTitleInput" placeholder="e.g. Clair de Lune" />
+              </label>
+              <label class="field">
+                <span>Subtitle / Artist</span>
+                <input type="text" id="songArtistInput" placeholder="e.g. Claude Debussy" />
+              </label>
+              <label class="field">
+                <span>Reel Hook Text (shown at top of video)</span>
+                <input type="text" id="hookTextInput" placeholder="Can you recognize this in 1 second?" />
+              </label>
+            </div>
+          </div>
+
+          <!-- STYLE TAB -->
+          <div class="tab-panel" id="tab-style">
+            <div class="panel-group">
+              <div class="group-title">Theme Preset</div>
+              <div class="theme-grid" id="themeGrid"></div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Note Style</div>
+              <div class="chip-grid" id="noteStyleGrid">
+                <button type="button" class="chip active" data-notestyle="glass">Glass Glow</button>
+                <button type="button" class="chip" data-notestyle="neon">Neon Tube</button>
+                <button type="button" class="chip" data-notestyle="sketch">Hand-Drawn</button>
+                <button type="button" class="chip" data-notestyle="crystal">Icicle</button>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Visual Effects</div>
+              <label class="slider-field">
+                <div class="slider-head"><span>Glow Intensity</span><span id="valGlow">85%</span></div>
+                <input type="range" id="optGlow" min="0" max="150" value="85" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-head"><span>Particles (Sparks / Snow)</span><span id="valParticles">90%</span></div>
+                <input type="range" id="optParticles" min="0" max="150" value="90" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-head"><span>Fall Speed (lookahead)</span><span id="valLookahead">3.2s</span></div>
+                <input type="range" id="optLookahead" min="15" max="60" value="32" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-head"><span>Keyboard Size</span><span id="valKeyHeight">22%</span></div>
+                <input type="range" id="optKeyHeight" min="14" max="34" value="22" />
+              </label>
+
+              <div class="toggle-list">
+                <label class="toggle"><span>Live Sheet Music Ribbon</span><input type="checkbox" id="optSheet" /></label>
+                <label class="toggle"><span>Note Labels on Falling Bars</span><input type="checkbox" id="optBarLabels" checked /></label>
+                <label class="toggle"><span>Key Labels on Piano</span><input type="checkbox" id="optKeyLabels" checked /></label>
+                <label class="toggle"><span>Live Chord Badge</span><input type="checkbox" id="optChordBadge" checked /></label>
+                <label class="toggle"><span>Hook & Title Overlay</span><input type="checkbox" id="optTitleOverlay" checked /></label>
+                <label class="toggle"><span>Auto-Zoom Key Range</span><input type="checkbox" id="optAutoRange" checked /></label>
+                <label class="toggle"><span>Light Beams & Hit Flare</span><input type="checkbox" id="optBeams" checked /></label>
+                <label class="toggle"><span>Beat Grid Lines</span><input type="checkbox" id="optBeatGrid" checked /></label>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Piano Voice</div>
+              <div class="chip-grid" id="voiceGrid">
+                <button type="button" class="chip active" data-voice="grand">Grand</button>
+                <button type="button" class="chip" data-voice="felt">Felt</button>
+                <button type="button" class="chip" data-voice="upright">Upright</button>
+                <button type="button" class="chip" data-voice="rhodes">Rhodes</button>
+              </div>
+              <label class="slider-field">
+                <div class="slider-head"><span>Volume</span><span id="valVolume">82%</span></div>
+                <input type="range" id="optVolume" min="0" max="100" value="82" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-head"><span>Hall Reverb</span><span id="valReverb">36%</span></div>
+                <input type="range" id="optReverb" min="0" max="100" value="36" />
+              </label>
+            </div>
+          </div>
+
+          <!-- PRACTICE TAB -->
+          <div class="tab-panel" id="tab-practice">
+            <div class="panel-group">
+              <div class="group-title">Hands & Focus</div>
+              <div class="segmented full" id="handModeGroup">
+                <button type="button" data-hand="both" class="active">Both Hands</button>
+                <button type="button" data-hand="right">Right</button>
+                <button type="button" data-hand="left">Left</button>
+              </div>
+              <div class="toggle-list" style="margin-top: 10px;">
+                <label class="toggle"><span>Mute Hidden Hand</span><input type="checkbox" id="optMuteHidden" /></label>
+                <label class="toggle"><span>Wait-for-Me Mode</span><input type="checkbox" id="optWaitMode" /></label>
+                <label class="toggle"><span>Metronome Click</span><input type="checkbox" id="optMetronome" /></label>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Arrangement Tools</div>
+              <label class="slider-field">
+                <div class="slider-head"><span>Transpose</span><span id="valTranspose">0 st</span></div>
+                <input type="range" id="optTranspose" min="-12" max="12" value="0" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-head"><span>Hand Split Point</span><span id="valSplit">C4 (60)</span></div>
+                <input type="range" id="optSplit" min="48" max="72" value="60" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-head"><span>Difficulty / Density</span><span id="valDensity">100%</span></div>
+                <input type="range" id="optDensity" min="25" max="100" step="5" value="100" />
+              </label>
+              <button type="button" class="btn btn-secondary btn-block" id="btnAutoSplit">Re-apply Hand Split</button>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">MIDI & Keyboard Input</div>
+              <div class="midi-status" id="midiStatus">
+                <span class="status-dot" id="midiDot"></span>
+                <span id="midiStatusText">Click below to connect a USB MIDI keyboard</span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-block" id="btnConnectMidi">Connect Web MIDI</button>
+              <p class="helper-text" style="margin-top: 10px;">
+                No MIDI keyboard? Play right on your computer keyboard:
+                <span class="kbd-hint">A S D F G H J K</span> = C4–C5,
+                <span class="kbd-hint">W E T Y U</span> = black keys,
+                or click any key on the piano!
+              </p>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Keyboard Shortcuts</div>
+              <div class="shortcut-list">
+                <div><kbd>Space</kbd> Play / Pause</div>
+                <div><kbd>←</kbd> / <kbd>→</kbd> Skip ±5s</div>
+                <div><kbd>Home</kbd> Jump to start</div>
+                <div><kbd>R</kbd> Start / Stop Video Export</div>
+                <div><kbd>M</kbd> Toggle Metronome</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- EXPORT TAB -->
+          <div class="tab-panel" id="tab-export">
+            <div class="panel-group">
+              <div class="group-title">Export Shareable Video</div>
+              <p class="helper-text">
+                Records the live visualizer canvas <strong>plus</strong> the synthesized piano audio directly in your browser. Switch to <strong>9:16</strong> above for Instagram Reels / TikTok / YouTube Shorts!
+              </p>
+              <button type="button" class="btn btn-primary btn-block" id="btnExportVideo">Start Video Recording</button>
+              <button type="button" class="btn btn-secondary btn-block" id="btnSnapshot" style="margin-top: 8px;">Save Frame Snapshot (.PNG)</button>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Export MIDI & Project</div>
+              <button type="button" class="btn btn-secondary btn-block" id="btnExportMidi">Download Standard MIDI (.MID)</button>
+              <button type="button" class="btn btn-secondary btn-block" id="btnExportJson" style="margin-top: 8px;">Save Project (.JSON)</button>
+              <label class="btn btn-ghost btn-block file-btn" style="margin-top: 8px;">
+                Load Project (.JSON)
+                <input type="file" id="jsonFileInput" accept=".json" hidden />
+              </label>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Tips for Viral Reels</div>
+              <ul class="tips-list">
+                <li>Use <strong>9:16</strong> aspect ratio + <strong>Midnight Gold</strong> or <strong>Winter Snow</strong> theme.</li>
+                <li>Add a short curiosity hook line in the <strong>Source</strong> tab.</li>
+                <li>Turn on <strong>Live Sheet Music Ribbon</strong> for the dual-view tutorial look.</li>
+                <li>Switch Piano Voice to <strong>Felt</strong> for emotional, intimate covers.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="js/midi.js"></script>
+  <script src="js/demos.js"></script>
+  <script src="js/christmasDemos.js"></script>
+  <script src="js/disneyDemos.js"></script>
+  <script src="js/mmxDemos.js"></script>
+  <script src="js/touhouDemos.js"></script>
+  <script src="js/animeDemos.js"></script>
+  <script src="js/gameDemos.js"></script>
+  <script src="js/pianoSynth.js"></script>
+  <script src="js/transcriber.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/youtube.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
